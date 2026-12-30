@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Monsters on the Loose</title>
-<meta name="claude:search" content="A playful one-page game made from a child's crayon drawings. The hand-drawn numbers turn red, come alive and roll, hop, float and zoom around the paper. Players tap numbers to make them jump, throw them, and drive a little pen-drawn car. Blue letter monsters chase and eat the numbers, and bumping a monster with the car makes it spit them out. Each level comes from its own drawing, and one has giant feet that kick and a bug that eats the monsters.">
+<meta name="claude:search" content="A playful one-page game made from a child's crayon drawings. The hand-drawn numbers turn red, come alive and roll, hop, float and zoom around the paper. Players tap numbers to make them jump, throw them, and drive a little pen-drawn car. Blue letter monsters chase and eat the numbers, and bumping a monster with the car makes it spit them out. Each level comes from its own drawing, and one has giant feet that kick and bugs that eat the monsters, and a giant that jumps out and eats the bugs.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#f28a1e;--ink:#2b1a10;--paper:#fcf6ec}
@@ -41,10 +41,11 @@ const CARSPEC={x:0,y:0,w:128,h:78,im:img('car.png')};
 // Filled from levels/levels.json. Each level folder has background.jpg and level.json:
 // car = start spot, pace = how fast each monster hunts, gap = seconds between monsters waking, rest = nap after a meal,
 // feet = legs that kick (optional): px/py = hip, zx/zy = spot in front of the toes, aim = which way things fly,
-// bug = a helper that eats the letter monsters (optional), tip = an extra line of help (optional),
+// bug = helpers that eat the letter monsters (optional), homes = where each one starts, full = how many letters fill one up, tip = an extra line of help (optional),
+// giant = hides under the page and jumps out to eat bugs (optional): mx/my = where his mouth is in his picture,
 // pieces = v (number or letter), x/y = where it was drawn, w/h = size, s = picture
 const LEVELS=[];
-let lvl=0,L=null,feet=[],bug=null,gone=[],won=false,nums=[],mons=[],movers=[];
+let lvl=0,L=null,feet=[],bugs=[],lost=[],giant=null,won=false,nums=[],mons=[],movers=[];
 const make=(o,i)=>({...o,i,im:o.im||img(o.s),hx:o.x,hy:o.y,vx:0,vy:0,rot:0,z:0,vz:0,sq:0,dir:rnd(0,TAU),t:rnd(0,9),wake:rnd(1,3.5),k:KIND[o.v],r:Math.max(24,(o.w+o.h)/4)});
 const car=Object.assign(make(CARSPEC,0),{r:52,face:1,tx:null});
 function load(i){
@@ -52,8 +53,8 @@ function load(i){
  nums=all.filter(n=>typeof n.v==='number');mons=all.filter(n=>typeof n.v==='string');movers=[...nums,...mons];
  if(L.kinds)nums.forEach((n,j)=>n.k=L.kinds[j%L.kinds.length]);
  mons.forEach((m,j)=>Object.assign(m,{y:Math.max(m.y,95),hy:Math.max(m.y,95),k:'monster',big:1.35,r0:m.r*1.35,belly:[],nap:3.5+j*L.gap,dizzy:0,look:0,open:0}));
- feet=(L.feet||[]).map((f,j)=>({...f,rot:0,t:j*2,st:'rest',c:2.5+j*1.5}));car.fling=0;gone=[];won=false;
- bug=L.bug?{...make({...L.bug,v:'bug'},0),big:1.5,face:1,nap:4,ate:0}:null;if(bug){bug.r=48;movers.push(bug)}
+ feet=(L.feet||[]).map((f,j)=>({...f,rot:0,t:j*2,st:'rest',c:2.5+j*1.5}));car.fling=0;won=false;lost=[];giant=L.giant?{...L.giant,st:'hide',c:L.giant.first,out:0,x:W/2,y:H+L.giant.h,t:0,sq:0}:null;
+ bugs=L.bug?L.bug.homes.map(([x,y],j)=>({...make({...L.bug,x,y,v:'bug'},j),r:48,big:1.5,face:j%2?-1:1,nap:4+j*3,ate:[]})):[];movers.push(...bugs);
  $('tip').textContent=L.tip||'';
  [car.x,car.y]=[car.hx,car.hy]=L.car;car.vx=car.vy=car.rot=0;car.face=1;car.tx=null;
  document.querySelectorAll('#levels button').forEach((b,j)=>b.setAttribute('aria-pressed',j===lvl))}
@@ -62,7 +63,7 @@ if(matchMedia('(prefers-reduced-motion:reduce)').matches)setMode('stop');
 
 function setMode(m){mode=m;$('go').textContent=m==='go'?'Stop':'Go!'}
 $('go').onclick=()=>{if(mode!=='go'){nums.forEach(n=>n.wake=0);mons.forEach(m=>m.nap=Math.min(m.nap,1))}setMode(mode==='go'?'stop':'go')};
-$('home').onclick=()=>{setMode('home');car.tx=null;won=false;for(const m of gone){m.x=bug.x;m.y=bug.y;mons.push(m);movers.push(m)}gone=[];if(bug){bug.nap=4;bug.ate=0}mons.forEach(m=>{spit(m,0);m.nap=3;m.dizzy=0})};
+$('home').onclick=()=>{setMode('home');car.tx=null;won=false;for(const o of lost){bugs.push(o.b);movers.push(o.b)}lost=[];bugs.forEach((b,j)=>{release(b);b.caught=false;b.nap=4+j*3});if(giant)Object.assign(giant,{food:null,st:'hide',c:L.giant.first,out:0});mons.forEach(m=>{spit(m,0);m.nap=3;m.dizzy=0})};
 $('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Sound on':'Sound off';if(!sound)try{speechSynthesis.cancel()}catch{}};
 
 function boop(f,d=.18){if(!sound)return;try{ac??=new AudioContext;ac.resume();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
@@ -76,7 +77,7 @@ function jump(n){n.vz=620;n.sq=.35;n.belly?growl():boop(pitch(n));say(n.v)}
 function eat(m,n){n.by=m;m.belly.push(n);m.nap=L.rest;m.sq=.45;m.open=0;boop(170,.12);setTimeout(()=>boop(120,.15),130)}
 function spit(m,p=620){m.belly.forEach((n,i)=>{const a=i/m.belly.length*TAU+rnd(0,.6);n.by=null;n.x=m.x+Math.cos(a)*20;n.y=m.y+Math.sin(a)*20;n.vx=Math.cos(a)*p;n.vy=Math.sin(a)*p;n.dir=a;n.safe=2.5;if(p){n.vz=520;n.sq=.3}});if(p&&m.belly.length)boop(330,.4);m.belly=[]}
 let shown='';
-function score(){const s=nums.filter(n=>!n.by).length,t=won?'You win! The bug ate all the monsters!':s?`Numbers safe: ${s} of ${nums.length}`+(bug?`. Monsters left: ${mons.length}`:''):'The monsters ate them all! Bump them!';if(t!==shown)$('score').textContent=shown=t}
+function score(){const s=nums.filter(n=>!n.by).length,t=won?'You win! The bugs ate all the monsters!':s?`Numbers safe: ${s} of ${nums.length}`+(bugs.length?`. Monsters left: ${mons.length}`:''):'The monsters ate them all! Bump them!';if(t!==shown)$('score').textContent=shown=t}
 function hunt(m,dt){
  m.t+=dt;m.sq*=Math.exp(-6*dt);m.r=m.r0*Math.min(1.7,1+m.belly.length*.06);
  if(m.z>0||m.vz>0){m.z+=m.vz*dt;m.vz-=1900*dt;if(m.z<=0){m.z=0;m.vz=0;m.sq=-.25}}
@@ -109,6 +110,7 @@ function putMon(m){const s=m.r/m.r0*m.big,w=m.w*s,h=m.h*s;
 const at=e=>{const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)*W/b.width,y:(e.clientY-b.top)*H/b.height}};
 cv.onpointerdown=e=>{const p=at(e);cv.setPointerCapture(e.pointerId);
  let best=null,bd=1e9;for(const n of movers){if(n.by)continue;const d=Math.hypot(n.x-p.x,n.y-n.z-p.y);if(d<n.r+26&&d<bd){bd=d;best=n}}
+ if(best?.caught)best=null;
  held=best?{n:best,dx:best.x-p.x,dy:best.y-p.y,sx:p.x,sy:p.y,px:p.x,py:p.y,t:e.timeStamp,vx:0,vy:0,moved:false}:{car:true};
  if(!best){car.tx=p.x;car.ty=p.y}};
 cv.onpointermove=e=>{if(!held)return;const p=at(e);if(held.car){car.tx=p.x;car.ty=p.y;return}
@@ -141,28 +143,53 @@ function step(n,dt){
  const f=1-Math.exp(-(Math.hypot(n.vx,n.vy)>320?1.3:3)*dt);n.vx+=(gx-n.vx)*f;n.vy+=(gy-n.vy)*f;
  n.x+=n.vx*dt;n.y+=n.vy*dt;walls(n,.9);
  if(n.k==='roll')n.rot+=n.vx/n.r*dt;else{const go=Math.min(1,Math.hypot(n.vx,n.vy)/80);n.rot+=(Math.sin(n.t*(n.k==='zoom'?14:6))*.16*go-n.rot)*Math.min(1,10*dt)}}
-// The bug hunts letter monsters. It is slower than they are, so it mostly catches dizzy or resting ones
+// Everything a bug ate comes back out
+function release(b,p=0){for(const m of b.ate){const a=rnd(0,TAU);m.x=b.x;m.y=b.y;m.vx=Math.cos(a)*p;m.vy=Math.sin(a)*p;m.nap=2;m.dizzy=0;mons.push(m);movers.push(m)}b.ate=[]}
+// Each bug hunts letter monsters. It is slower than they are, so it mostly catches dizzy or resting ones
 function stepBug(b,dt){
+ if(b.caught)return;
  b.t+=dt;b.sq*=Math.exp(-6*dt);
  if(b.z>0||b.vz>0){b.z+=b.vz*dt;b.vz-=1900*dt;if(b.z<=0){b.z=0;b.vz=0}}
  if(held?.n===b&&held.moved){b.vx=b.vy=0;return}
  if(mode==='home'){const e=1-Math.exp(-3.5*dt);b.x+=(b.hx-b.x)*e;b.y+=(b.hy-b.y)*e;b.vx=b.vy=b.rot=0;b.face=1;return}
  let gx=0,gy=0;
- if(mode==='go'&&(b.nap-=dt)<0){let p=null,pd=1e9;for(const m of mons){if(held?.n===m)continue;const d=Math.hypot(m.x-b.x,m.y-b.y)-(m.dizzy>0?300:0);if(d<pd){pd=d;p=m}}
-  if(p){const dx=p.x-b.x,dy=p.y-b.y,d=Math.hypot(dx,dy)||1;gx=dx/d*b.speed;gy=dy/d*b.speed;if(Math.abs(dx)>20)b.face=dx<0?-1:1;
-   if(d<b.r*.6+p.r*.6&&b.z<45){spit(p);mons=mons.filter(m=>m!==p);movers=movers.filter(m=>m!==p);gone.push(p);b.ate++;b.nap=b.rest;b.sq=.5;[300,200,130].forEach((f,i)=>setTimeout(()=>boop(f,.12),i*110))}}}
- const f=1-Math.exp(-(Math.hypot(b.vx,b.vy)>320?1.3:4)*dt);b.vx+=(gx-b.vx)*f;b.vy+=(gy-b.vy)*f;b.x+=b.vx*dt;b.y+=b.vy*dt;walls(b,.8);
+ if(mode==='go'&&(b.nap-=dt)<0){b.prey=null;let p=null,pd=1e9;const full=b.ate.length>=b.full;for(const m of mons){if(held?.n===m)continue;const d=Math.hypot(m.x-b.x,m.y-b.y)-(m.dizzy>0?300:0)+(bugs.some(o=>o!==b&&o.prey===m)?350:0);if(d<pd){pd=d;p=m}}
+  b.prey=p;if(p){const dx=p.x-b.x,dy=p.y-b.y,d=Math.hypot(dx,dy)||1;if(full&&L.giant){gx=Math.sin(b.t*.8)*70;gy=b.y<H-110?b.speed*1.1:0}else{gx=dx/d*b.speed;gy=dy/d*b.speed}if(full)b.face=gx<0?-1:1;else if(Math.abs(dx)>20)b.face=dx<0?-1:1;
+   if(d<b.r*.6+p.r*.6&&b.z<45){spit(p);mons=mons.filter(m=>m!==p);movers=movers.filter(m=>m!==p);b.ate.push(p);b.prey=null;b.nap=b.rest;b.sq=.5;[300,200,130].forEach((f,i)=>setTimeout(()=>boop(f,.12),i*110))}}}
+ const f=1-Math.exp(-(Math.hypot(b.vx,b.vy)>320?1.3:4)*dt);for(const o of bugs){const dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy);if(o!==b&&d&&d<85){b.x+=dx/d*(85-d)*.08;b.y+=dy/d*(85-d)*.08}}
+ b.vx+=(gx-b.vx)*f;b.vy+=(gy-b.vy)*f;b.x+=b.vx*dt;b.y+=b.vy*dt;walls(b,.8);
  b.rot=Math.sin(b.t*18)*.12*Math.min(1,Math.hypot(b.vx,b.vy)/50);
- if(!mons.length&&gone.length&&!won){won=true;nums.forEach(n=>{n.vz=500+rnd(0,300);n.sq=.3});[392,494,587,784].forEach((f,i)=>setTimeout(()=>boop(f,.3),i*160));say('You win!')}}
-function putBug(b){const s=b.big*(1+b.ate*.1),k=Math.sin(b.t*20)*Math.min(1,Math.hypot(b.vx,b.vy)/40);
+ if(!mons.length&&!won){won=true;nums.forEach(n=>{n.vz=500+rnd(0,300);n.sq=.3});[392,494,587,784].forEach((f,i)=>setTimeout(()=>boop(f,.3),i*160));say('You win!')}}
+function putBug(b){const s=b.big*(1+b.ate.length*.1),k=Math.sin(b.t*20)*Math.min(1,Math.hypot(b.vx,b.vy)/40);
  if(b.z>2){cx.fillStyle='rgba(90,20,10,.15)';cx.beginPath();cx.ellipse(b.x,b.y+b.h*s/2,b.w*s*.4,7,0,0,TAU);cx.fill()}
  cx.save();cx.translate(b.x,b.y-b.z);cx.scale(b.face*(1-b.sq*.5),1+b.sq);cx.rotate(b.rot);
  cx.strokeStyle='#96141e';cx.lineWidth=4;cx.lineCap='round';for(let i=-1;i<2;i++){cx.beginPath();cx.moveTo(i*13*s,b.h*s*.25);cx.lineTo(i*13*s+k*6*(i%2?1:-1)-4,b.h*s*.25+15*s);cx.stroke()}
  cx.drawImage(b.im,-b.w*s/2,-b.h*s/2,b.w*s,b.h*s);
  for(const q of[0,1]){const x=(6+q*13)*s,y=0;cx.fillStyle='#fff';cx.beginPath();cx.arc(x,y,6*s,0,TAU);cx.fill();cx.fillStyle='#2b0a0a';cx.beginPath();cx.arc(x+2*s,y,3*s,0,TAU);cx.fill()}
  cx.restore()}
+// The giant hides under the page. When a full bug wanders close to the bottom, he peeks out under it, jumps, and grabs it.
+// Move the bug while he is peeking and he misses. An eaten bug lets its letters out and comes back a bit later
+function stepGiant(g,dt){
+ g.t+=dt;g.sq*=Math.exp(-6*dt);const dx=g.mx-g.w/2,dy=g.my-g.h/2,low=H+g.h/2+20,peek=H+g.h/2-135;
+ if(mode==='go')for(const o of[...lost])if((o.c-=dt)<0){lost=lost.filter(q=>q!==o);const b=o.b;b.x=b.hx;b.y=b.hy;b.vx=b.vy=0;b.z=300;b.nap=3;bugs.push(b);movers.push(b)}
+ if(mode==='home'){g.y+=(low-g.y)*(1-Math.exp(-5*dt));return}
+ if(mode!=='go')return;g.c-=dt;
+ if(g.st==='hide'){g.y=low;if(g.c<0&&!won){const f=bugs.find(b=>b.ate.length>=b.full&&b.y>H-300&&held?.n!==b);
+   if(f){g.prey=f;g.x=f.x-dx;g.st='peek';g.c=1.6;g.food=null;boop(70,.6);boop(95,.5)}}}
+ else if(g.st==='peek'){g.y+=(peek-g.y)*(1-Math.exp(-8*dt));if(g.c>.5)g.x+=(g.prey.x-dx-g.x)*(1-Math.exp(-3*dt));
+   if(g.c<0){g.st='jump';g.k=0;g.y0=g.y;g.ty=Math.min(peek-60,g.aimY)-300;boop(160,.5);boop(240,.4)}else if(g.c>.5)g.aimY=g.prey.y-dy}
+ else if(g.st==='jump'){g.k=Math.min(1,g.k+dt/.55);g.y=g.y0+(g.ty-g.y0)*(1-(1-g.k)**2);const mx=g.x+dx,my=g.y+dy;
+   if(!g.food){const b=bugs.find(b=>held?.n!==b&&Math.hypot(b.x-mx,b.y-my)<95);if(b){g.food=b;b.caught=true;b.z=b.vz=0;boop(420,.15)}}
+   if(g.food){g.food.x=mx;g.food.y=my}
+   if(g.k===1){g.st='chomp';g.c=.45;g.sq=.25;const b=g.food;
+    [190,110,190].forEach((f,i)=>setTimeout(()=>boop(f,.1),i*110));
+    if(b){b.caught=false;release(b,900);bugs=bugs.filter(q=>q!==b);movers=movers.filter(q=>q!==b);b.prey=null;lost.push({b,c:10});say('Yum!')}}}
+ else if(g.st==='chomp'){if(g.c<0){g.st='fall';g.vy=0}}
+ else{g.vy+=2600*dt;g.y+=g.vy*dt;if(g.y>low){g.st='hide';g.c=g.rest}}}
+function putGiant(g){if(g.y>H+g.h/2)return;const shake=g.st==='peek'?Math.sin(g.t*40)*4:0;
+ cx.save();cx.translate(g.x+shake,g.y);cx.rotate(g.st==='jump'||g.st==='chomp'?Math.sin(g.t*9)*.06:0);cx.scale(1-g.sq*.4,1+g.sq);cx.drawImage(g.im,-g.w/2,-g.h/2);cx.restore()}
 // A foot waits, swings back when something is in front of it, kicks, then rests
-const inFront=(f,m=0)=>[...nums,...mons,car,...bug?[bug]:[]].filter(o=>!o.by&&held?.n!==o&&Math.hypot((o.x-f.zx)*.9,o.y-f.zy)<80+m+o.r*.5);
+const inFront=(f,m=0)=>[...nums,...mons,car,...bugs].filter(o=>!o.by&&held?.n!==o&&Math.hypot((o.x-f.zx)*.9,o.y-f.zy)<80+m+o.r*.5);
 function kick(f){const hit=inFront(f,45);boop(130,.12);if(hit.length)boop(520,.3);
  for(const o of hit){const a=f.aim+rnd(-.3,.3),p=o===car?1150:o.belly?1050:1350;o.vx=Math.cos(a)*p;o.vy=Math.sin(a)*p;o.sq=.4;
   if(o===car){car.fling=.9;car.tx=null}else{o.vz=560;o.dir=a;if(o.belly){growl();spit(o);o.dizzy=3}else o.safe=1.5}}}
@@ -198,7 +225,7 @@ function put(o,fl=1){if(o.z>2){cx.fillStyle=`rgba(90,50,20,${.16*Math.max(.3,1-o
  cx.save();cx.translate(o.x,o.y-o.z);cx.rotate(o.rot);cx.scale(fl*(1-o.sq*.6),1+o.sq);cx.drawImage(o.im,-o.w/2,-o.h/2);cx.restore()}
 function frame(ts){const dt=Math.min(.04,(ts-last)/1000||0);last=ts;
  nums.forEach(n=>step(n,dt));mons.forEach(m=>hunt(m,dt));drive(dt);bumps();
- cx.drawImage(L.bg,0,0);feet.forEach(f=>{stepFoot(f,dt);putFoot(f)});nums.forEach(n=>n.by||put(n));mons.forEach(putMon);if(bug){stepBug(bug,dt);putBug(bug)}score();put({...car,y:car.y+Math.sin(car.t*6)*2,z:0},car.face);
+ cx.drawImage(L.bg,0,0);feet.forEach(f=>{stepFoot(f,dt);putFoot(f)});nums.forEach(n=>n.by||put(n));mons.forEach(putMon);bugs.forEach(b=>{stepBug(b,dt);putBug(b)});if(giant){stepGiant(giant,dt);putGiant(giant)}score();put({...car,y:car.y+Math.sin(car.t*6)*2,z:0},car.face);
  requestAnimationFrame(frame)}
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({lvl,mode,sound,p:[...movers,car].map(n=>[n.v,n.x,n.y])}));
@@ -206,10 +233,10 @@ function start(d){if(d?.lvl)load(d.lvl);if(d?.p?.length===movers.length+1){[...m
 async function boot(){
  const get=u=>fetch(u).then(r=>{if(!r.ok)throw Error(u);return r.json()});
  for(const name of await get('levels/levels.json')){const d=await get(`levels/${name}/level.json`);
-  LEVELS.push({...d,bg:img(`levels/${name}/background.jpg`),feet:d.feet?.map(f=>({...f,im:img(f.s)})),spr:d.pieces.map(o=>({...o,im:img(o.s)}))})}
+  LEVELS.push({...d,bg:img(`levels/${name}/background.jpg`),giant:d.giant&&{...d.giant,im:img(d.giant.s)},feet:d.feet?.map(f=>({...f,im:img(f.s)})),spr:d.pieces.map(o=>({...o,im:img(o.s)}))})}
  LEVELS.forEach((_,i)=>{const b=document.createElement('button');b.textContent=`Level ${i+1}`;b.onclick=()=>{load(i);setMode('go');boop(300+i*150,.3)};$('levels').append(b)});
  load(0);
- await Promise.all([car.im,...LEVELS.flatMap(l=>[l.bg,...[...l.spr,...l.feet||[]].map(o=>o.im)])].map(i=>i.decode().catch(()=>{})));
+ await Promise.all([car.im,...LEVELS.flatMap(l=>[l.bg,...[...l.spr,...l.feet||[],...l.giant?[l.giant]:[]].map(o=>o.im)])].map(i=>i.decode().catch(()=>{})));
  hot?.ready?hot.ready(start):start(hot?.data);requestAnimationFrame(frame)}
 boot().catch(()=>$('score').textContent='The game could not load. Check the internet and try again.');
 }
