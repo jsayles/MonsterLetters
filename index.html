@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Monsters on the Loose</title>
+<meta name="claude:search" content="A playful one-page game made from a child's crayon drawings. The hand-drawn numbers turn red, come alive and roll, hop, float and zoom around the paper. Players tap numbers to make them jump, throw them, and drive a little pen-drawn car. Blue letter monsters chase and eat the numbers, and bumping a monster with the car makes it spit them out. Two levels, each from its own drawing.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f28a1e;--ink:#2b1a10;--paper:#fcf6ec}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--ink);font:600 17px/1.4 'Patrick Hand','Comic Sans MS',cursive;color-scheme:light;
+display:grid;grid-template-columns:auto minmax(200px,280px);gap:28px;justify-content:center;align-items:center;padding:16px}
+canvas{display:block;width:min(calc((100dvh - 32px)*.75),calc(100vw - 270px));height:auto;aspect-ratio:1170/1560;border-radius:6px;background:var(--paper);touch-action:none;box-shadow:0 10px 0 #b85d0a;cursor:pointer}
+#score{font-size:26px;line-height:1.2;color:#0b2f8f;background:var(--paper);border-radius:12px;padding:8px 14px;margin-top:14px}
+h1{font-size:42px;line-height:1.05;margin:0 0 12px;font-weight:400}p{margin:0 0 8px;font-weight:400;font-size:19px}
+nav{display:grid;gap:12px;margin-top:20px}
+button{font:inherit;font-size:21px;font-weight:400;min-height:54px;padding:8px 14px;border:3px solid var(--ink);border-radius:14px;background:var(--paper);color:var(--ink);cursor:pointer;user-select:none}
+#levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-top:24px}#levels [aria-pressed=true]{background:#0b2f8f;color:#fff}
+#go{background:var(--ink);color:var(--paper)}button:active{transform:translateY(2px)}
+:focus-visible{outline:4px solid #fff;outline-offset:2px}
+@media(max-width:760px),(orientation:portrait){body{grid-template-columns:minmax(0,1fr);gap:12px;padding:10px;align-content:start}
+canvas{width:min(100%,calc((100dvh - 335px)*.75));margin:auto}h1{font-size:32px;margin:0 0 2px}p{font-size:16px;margin:0}
+#score{font-size:20px;padding:4px 12px;margin-top:6px}nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}button{font-size:17px;padding:4px}#levels{gap:8px;margin-top:8px}}
+</style>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Monsters"><meta name="theme-color" content="#f28a1e">
+<link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><link rel="manifest" href="manifest.json">
+<style>html{overscroll-behavior:none}body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap">
+</head><body>
+<canvas id="c" tabindex="0" width="1170" height="1560" aria-label="A crayon drawing with numbers that move around. Arrow keys drive the car."></canvas>
+<main><h1>Monsters on the Loose</h1>
+<p>The letter monsters eat numbers! Drive the car into a monster to make it spit them out.</p><p>Tap a number to jump. Drag one to throw it.</p><p id="score" role="status"></p>
+<nav><button id="go">Stop</button><button id="home">Go home</button><button id="snd">Sound on</button></nav>
+<div id="levels" role="group" aria-label="Levels"></div></main>
+<script>{
+// How each number likes to move
+const KIND={0:'roll',1:'hop',2:'glide',3:'hop',4:'hop',5:'zoom',6:'glide',7:'zoom',8:'float',9:'float',10:'hop',13:'zoom',18:'shy',20:'glide',21:'zoom',22:'glide',100:'stomp',800:'stomp'};
+const SPEED={roll:150,hop:120,glide:100,zoom:230,float:65,shy:80,stomp:45};
+const W=1170,H=1560,TAU=Math.PI*2,$=i=>document.getElementById(i),cv=$('c'),cx=cv.getContext('2d');
+const img=s=>{const i=new Image;i.src=s;return i},rnd=(a,b)=>a+Math.random()*(b-a);
+const CARSPEC={x:0,y:0,w:128,h:78,im:img('car.png')};
+// Filled from levels/levels.json. Each level folder has background.jpg and level.json:
+// car = start spot, pace = how fast each monster hunts, gap = seconds between monsters waking, rest = nap after a meal,
+// pieces = v (number or letter), x/y = where it was drawn, w/h = size, s = picture
+const LEVELS=[];
+let lvl=0,L=null,nums=[],mons=[],movers=[];
+const make=(o,i)=>({...o,i,im:o.im||img(o.s),hx:o.x,hy:o.y,vx:0,vy:0,rot:0,z:0,vz:0,sq:0,dir:rnd(0,TAU),t:rnd(0,9),wake:rnd(1,3.5),k:KIND[o.v],r:Math.max(24,(o.w+o.h)/4)});
+const car=Object.assign(make(CARSPEC,0),{r:52,face:1,tx:null});
+function load(i){
+ lvl=LEVELS[i]?i:0;L=LEVELS[lvl];held=null;const all=L.spr.map(make);
+ nums=all.filter(n=>typeof n.v==='number');mons=all.filter(n=>typeof n.v==='string');movers=[...nums,...mons];
+ if(L.kinds)nums.forEach((n,j)=>n.k=L.kinds[j%L.kinds.length]);
+ mons.forEach((m,j)=>Object.assign(m,{y:Math.max(m.y,95),hy:Math.max(m.y,95),k:'monster',big:1.35,r0:m.r*1.35,belly:[],nap:3.5+j*L.gap,dizzy:0,look:0,open:0}));
+ [car.x,car.y]=[car.hx,car.hy]=L.car;car.vx=car.vy=car.rot=0;car.face=1;car.tx=null;
+ document.querySelectorAll('#levels button').forEach((b,j)=>b.setAttribute('aria-pressed',j===lvl))}
+let mode='go',sound=true,held=null,keys={},ac,last=0;
+if(matchMedia('(prefers-reduced-motion:reduce)').matches)setMode('stop');
+
+function setMode(m){mode=m;$('go').textContent=m==='go'?'Stop':'Go!'}
+$('go').onclick=()=>{if(mode!=='go'){nums.forEach(n=>n.wake=0);mons.forEach(m=>m.nap=Math.min(m.nap,1))}setMode(mode==='go'?'stop':'go')};
+$('home').onclick=()=>{setMode('home');car.tx=null;mons.forEach(m=>{spit(m,0);m.nap=3;m.dizzy=0})};
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Sound on':'Sound off';if(!sound)try{speechSynthesis.cancel()}catch{}};
+
+function boop(f,d=.18){if(!sound)return;try{ac??=new AudioContext;ac.resume();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+ o.type='triangle';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*1.6,t+d);g.gain.setValueAtTime(.16,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start();o.stop(t+d)}catch{}}
+// Spelled the way they sound, so the voice doesn't say "capital A"
+const NAME={W:'double you',A:'a',L:'el',B:'bee',Y:'why'};
+function say(v){if(!sound)return;try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(NAME[v]||String(v)))}catch{}}
+const pitch=n=>Math.max(130,620-n.r*5);
+function growl(){boop(95,.35);boop(140,.25)}
+function jump(n){n.vz=620;n.sq=.35;n.belly?growl():boop(pitch(n));say(n.v)}
+function eat(m,n){n.by=m;m.belly.push(n);m.nap=L.rest;m.sq=.45;m.open=0;boop(170,.12);setTimeout(()=>boop(120,.15),130)}
+function spit(m,p=620){m.belly.forEach((n,i)=>{const a=i/m.belly.length*TAU+rnd(0,.6);n.by=null;n.x=m.x+Math.cos(a)*20;n.y=m.y+Math.sin(a)*20;n.vx=Math.cos(a)*p;n.vy=Math.sin(a)*p;n.dir=a;n.safe=2.5;if(p){n.vz=520;n.sq=.3}});if(p&&m.belly.length)boop(330,.4);m.belly=[]}
+let shown='';
+function score(){const s=nums.filter(n=>!n.by).length,t=s?`Numbers safe: ${s} of ${nums.length}`:'The monsters ate them all! Bump them!';if(t!==shown)$('score').textContent=shown=t}
+function hunt(m,dt){
+ m.t+=dt;m.sq*=Math.exp(-6*dt);m.r=m.r0*Math.min(1.7,1+m.belly.length*.06);
+ if(m.z>0||m.vz>0){m.z+=m.vz*dt;m.vz-=1900*dt;if(m.z<=0){m.z=0;m.vz=0;m.sq=-.25}}
+ if(held?.n===m&&held.moved){m.vx=m.vy=0;return}
+ if(mode==='home'){const e=1-Math.exp(-3.5*dt);m.x+=(m.hx-m.x)*e;m.y+=(m.hy-m.y)*e;m.vx=m.vy=0;m.rot*=1-e;m.open*=1-e;return}
+ let gx=0,gy=0,near=0;
+ if(mode==='go'){m.nap-=dt;m.dizzy-=dt;
+  if(m.nap<0&&m.dizzy<0){let b=null,bd=1e9;for(const n of nums){if(n.by||n.safe>0||held?.n===n)continue;let d=Math.hypot(n.x-m.x,n.y-m.y);
+    if(mons.some(o=>o!==m&&o.prey===n))d+=350;if(d<bd){bd=d;b=n}}
+   m.prey=b;if(b){const dx=b.x-m.x,dy=b.y-m.y,d=Math.hypot(dx,dy)||1;m.look=Math.atan2(dy,dx);gx=dx/d*L.pace[m.v];gy=dy/d*L.pace[m.v];near=d<m.r+150?1:0;
+    if(d<m.r*.7+b.r*.5&&b.z<45)eat(m,b)}}else m.prey=null}
+ m.open+=(near*(.6+.4*Math.sin(m.t*16))-m.open)*Math.min(1,14*dt);
+ const f=1-Math.exp(-(Math.hypot(m.vx,m.vy)>320?1.3:4)*dt);m.vx+=(gx-m.vx)*f;m.vy+=(gy-m.vy)*f;m.x+=m.vx*dt;m.y+=m.vy*dt;walls(m,.6);
+ m.rot=m.dizzy>0?Math.sin(m.t*9)*.35:Math.sin(m.t*7)*.13*Math.min(1,Math.hypot(m.vx,m.vy)/60)}
+function putMon(m){const s=m.r/m.r0*m.big,w=m.w*s,h=m.h*s;
+ if(m.z>2){cx.fillStyle='rgba(10,30,90,.14)';cx.beginPath();cx.ellipse(m.x,m.y+h/2,w*.45,8,0,0,TAU);cx.fill()}
+ cx.save();cx.translate(m.x,m.y-m.z);cx.rotate(m.rot);cx.scale(1-m.sq*.5,1+m.sq);cx.drawImage(m.im,-w/2,-h/2,w,h);
+ cx.lineWidth=4;cx.strokeStyle='#0b2f8f';const e=13*Math.sqrt(s);
+ // eyes
+ for(const q of[-1,1]){cx.fillStyle='#fff';cx.beginPath();cx.arc(q*e*1.05,-h/2-e*.2,e,0,TAU);cx.fill();cx.stroke();
+  if(m.dizzy>0){cx.beginPath();for(let a=0;a<9;a+=.4)cx.lineTo(q*e*1.05+Math.cos(a+m.t*8)*a*e*.075,-h/2-e*.2+Math.sin(a+m.t*8)*a*e*.075);cx.stroke()}
+  else{cx.fillStyle='#0b1c4a';cx.beginPath();cx.arc(q*e*1.05+Math.cos(m.look)*e*.4,-h/2-e*.2+Math.sin(m.look)*e*.4,e*.45,0,TAU);cx.fill()}}
+ // toothy mouth
+ const mw=e*1.7,mh=5+m.open*e*2,y=-h*.02;cx.fillStyle='#0b1c4a';cx.beginPath();cx.ellipse(0,y,mw,mh,0,0,TAU);cx.fill();
+ cx.fillStyle='#fff';for(let i=-2;i<2;i++){const x=(i+.5)*mw*.42,t=Math.min(mh*.9,11),top=y-mh*.85;cx.beginPath();cx.moveTo(x-mw*.18,top);cx.lineTo(x+mw*.18,top);cx.lineTo(x,top+t);cx.fill()}
+ // swallowed numbers rattle around the belly
+ m.belly.slice(-8).forEach((n,i)=>{const a=m.t*1.5+i*TAU/Math.min(8,m.belly.length),q=.5;cx.drawImage(n.im,Math.cos(a)*w*.34-n.w*q/2,h*.3+Math.sin(a)*h*.16-n.h*q/2,n.w*q,n.h*q)});
+ cx.restore()}
+
+const at=e=>{const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)*W/b.width,y:(e.clientY-b.top)*H/b.height}};
+cv.onpointerdown=e=>{const p=at(e);cv.setPointerCapture(e.pointerId);
+ let best=null,bd=1e9;for(const n of movers){if(n.by)continue;const d=Math.hypot(n.x-p.x,n.y-n.z-p.y);if(d<n.r+26&&d<bd){bd=d;best=n}}
+ held=best?{n:best,dx:best.x-p.x,dy:best.y-p.y,sx:p.x,sy:p.y,px:p.x,py:p.y,t:e.timeStamp,vx:0,vy:0,moved:false}:{car:true};
+ if(!best){car.tx=p.x;car.ty=p.y}};
+cv.onpointermove=e=>{if(!held)return;const p=at(e);if(held.car){car.tx=p.x;car.ty=p.y;return}
+ const h=held,dt=Math.max(.008,(e.timeStamp-h.t)/1000);if(Math.hypot(p.x-h.sx,p.y-h.sy)>18)h.moved=true;
+ h.vx=(p.x-h.px)/dt*.6+h.vx*.4;h.vy=(p.y-h.py)/dt*.6+h.vy*.4;h.px=p.x;h.py=p.y;h.t=e.timeStamp;
+ if(h.moved){h.n.x=p.x+h.dx;h.n.y=p.y+h.dy}};
+cv.onpointerup=cv.onpointercancel=e=>{const h=held;held=null;if(!h||h.car)return;
+ if(!h.moved)return jump(h.n);
+ const s=Math.min(1,1400/Math.max(1,Math.hypot(h.vx,h.vy)));if(e.timeStamp-h.t<90){h.n.vx=h.vx*s;h.n.vy=h.vy*s;h.n.dir=Math.atan2(h.vy,h.vx);boop(pitch(h.n)*1.3)}};
+const ARR={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+addEventListener('keydown',e=>{if(ARR[e.key]){keys[e.key]=1;car.tx=null;e.preventDefault()}});
+addEventListener('keyup',e=>delete keys[e.key]);addEventListener('blur',()=>keys={});
+
+function walls(o,b){const m=o.r;
+ if(o.x<m){o.x=m;o.vx=Math.abs(o.vx)*b;o.dir=Math.PI-o.dir}if(o.x>W-m){o.x=W-m;o.vx=-Math.abs(o.vx)*b;o.dir=Math.PI-o.dir}
+ if(o.y<m){o.y=m;o.vy=Math.abs(o.vy)*b;o.dir=-o.dir}if(o.y>H-m){o.y=H-m;o.vy=-Math.abs(o.vy)*b;o.dir=-o.dir}}
+function step(n,dt){
+ if(n.by){n.x=n.by.x;n.y=n.by.y;n.z=n.vz=0;return}
+ n.t+=dt;n.safe=(n.safe||0)-dt;n.sq*=Math.exp(-6*dt);
+ if(n.z>0||n.vz>0){n.z+=n.vz*dt;n.vz-=1900*dt;if(n.z<=0){n.z=0;n.vz=0;n.sq=-.25}}
+ if(held?.n===n&&held.moved){n.vx=n.vy=0;return}
+ if(mode==='home'){const e=1-Math.exp(-3.5*dt);n.x+=(n.hx-n.x)*e;n.y+=(n.hy-n.y)*e;n.vx=n.vy=0;n.rot-=Math.round(n.rot/TAU)*TAU;n.rot*=1-e;return}
+ let gx=0,gy=0;
+ if(mode==='go'&&(n.wake-=dt)<0){let s=SPEED[n.k];n.dir+=rnd(-1,1)*dt*3;
+  if(n.k==='zoom')s*=Math.sin(n.t*1.3)>0?1.5:.12;
+  if(n.k==='hop'){if(!n.z){n.vz=330;n.hopT=1}s*=1}
+  if(n.k==='shy'){const d=Math.hypot(n.x-car.x,n.y-car.y);if(d<300){n.dir=Math.atan2(n.y-car.y,n.x-car.x);s=270}}
+  gx=Math.cos(n.dir)*s;gy=Math.sin(n.dir)*s;if(n.k==='float')gy+=Math.sin(n.t*2)*45;
+  if(n.k==='stomp'){const q=Math.sin(n.t*5);n.sq=q*.07}}
+ const f=1-Math.exp(-(Math.hypot(n.vx,n.vy)>320?1.3:3)*dt);n.vx+=(gx-n.vx)*f;n.vy+=(gy-n.vy)*f;
+ n.x+=n.vx*dt;n.y+=n.vy*dt;walls(n,.9);
+ if(n.k==='roll')n.rot+=n.vx/n.r*dt;else{const go=Math.min(1,Math.hypot(n.vx,n.vy)/80);n.rot+=(Math.sin(n.t*(n.k==='zoom'?14:6))*.16*go-n.rot)*Math.min(1,10*dt)}}
+function drive(dt){let ax=0,ay=0;for(const k in keys){ax+=ARR[k][0];ay+=ARR[k][1]}
+ if(!ax&&!ay&&car.tx!=null){const dx=car.tx-car.x,dy=car.ty-car.y,d=Math.hypot(dx,dy);if(d<14)car.tx=null;else{const s=Math.min(1,d/110);ax=dx/d*s;ay=dy/d*s}}
+ else if(ax&&ay){ax*=.7;ay*=.7}
+ if(mode==='home'&&car.tx==null&&!ax&&!ay){const e=1-Math.exp(-3.5*dt);car.x+=(car.hx-car.x)*e;car.y+=(car.hy-car.y)*e;car.vx=car.vy=0;car.rot*=1-e;car.face=1;return}
+ const f=1-Math.exp(-6*dt);car.vx+=(ax*560-car.vx)*f;car.vy+=(ay*560-car.vy)*f;car.x+=car.vx*dt;car.y+=car.vy*dt;walls(car,.3);
+ if(Math.abs(car.vx)>30)car.face=car.vx<0?1:-1;
+ const sp=Math.hypot(car.vx,car.vy),lean=sp>20?Math.atan2(car.vy,Math.abs(car.vx)+260)*-car.face:0;car.rot+=(lean-car.rot)*f;car.t+=dt*sp/60}
+function bumps(){if(mode==='home')return;
+ for(const m of mons){if(held?.n===m)continue;const dx=m.x-car.x,dy=m.y-car.y,d=Math.hypot(dx,dy)||1,q=m.r+car.r*.8,sp=Math.hypot(car.vx,car.vy);
+  if(d<q&&sp>90){m.x=car.x+dx/d*q;m.y=car.y+dy/d*q;m.vx=dx/d*(sp+250);m.vy=dy/d*(sp+250);m.vz=380;m.sq=.4;m.dizzy=3;growl();spit(m);walls(m,.6)}}
+ for(let i=0;i<mons.length;i++)for(let j=i+1;j<mons.length;j++){const a=mons[i],b=mons[j],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,o=(a.r+b.r)-d;if(o>0){a.x-=dx/d*o*.1;a.y-=dy/d*o*.1;b.x+=dx/d*o*.1;b.y+=dy/d*o*.1}}
+ for(const n of nums){if(n.by||held?.n===n)continue;const dx=n.x-car.x,dy=n.y-car.y,d=Math.hypot(dx,dy)||1,m=n.r+car.r*.8,sp=Math.hypot(car.vx,car.vy);
+  if(d<m&&sp>90){n.x=car.x+dx/d*m;n.y=car.y+dy/d*m;const p=sp*1.7+160;n.vx=dx/d*p;n.vy=dy/d*p;n.dir=Math.atan2(dy,dx);n.vz=Math.max(n.vz,330);n.sq=.3;boop(pitch(n));walls(n,.9)}}
+ if(mode!=='go')return;
+ for(let i=0;i<nums.length;i++)for(let j=i+1;j<nums.length;j++){const a=nums[i],b=nums[j];if(a.by||b.by||a.wake>0||b.wake>0)continue;const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,o=(a.r+b.r)*.8-d;
+  if(o>0){const ux=dx/d,uy=dy/d;a.x-=ux*o*.1;a.y-=uy*o*.1;b.x+=ux*o*.1;b.y+=uy*o*.1;a.dir=Math.atan2(-uy,-ux);b.dir=Math.atan2(uy,ux)}}}
+function put(o,fl=1){if(o.z>2){cx.fillStyle=`rgba(90,50,20,${.16*Math.max(.3,1-o.z/250)})`;cx.beginPath();cx.ellipse(o.x,o.y+o.h/2,o.w*.42,7,0,0,TAU);cx.fill()}
+ cx.save();cx.translate(o.x,o.y-o.z);cx.rotate(o.rot);cx.scale(fl*(1-o.sq*.6),1+o.sq);cx.drawImage(o.im,-o.w/2,-o.h/2);cx.restore()}
+function frame(ts){const dt=Math.min(.04,(ts-last)/1000||0);last=ts;
+ nums.forEach(n=>step(n,dt));mons.forEach(m=>hunt(m,dt));drive(dt);bumps();
+ cx.drawImage(L.bg,0,0);nums.forEach(n=>n.by||put(n));mons.forEach(putMon);score();put({...car,y:car.y+Math.sin(car.t*6)*2,z:0},car.face);
+ requestAnimationFrame(frame)}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({lvl,mode,sound,p:[...movers,car].map(n=>[n.v,n.x,n.y])}));
+function start(d){if(d?.lvl)load(d.lvl);if(d?.p?.length===movers.length+1){[...movers,car].forEach((n,i)=>{if(d.p[i][0]===n.v){n.x=d.p[i][1];n.y=d.p[i][2]}});setMode(d.mode);if(!d.sound)$('snd').click()}}
+async function boot(){
+ const get=u=>fetch(u).then(r=>{if(!r.ok)throw Error(u);return r.json()});
+ for(const name of await get('levels/levels.json')){const d=await get(`levels/${name}/level.json`);
+  LEVELS.push({...d,bg:img(`levels/${name}/background.jpg`),spr:d.pieces.map(o=>({...o,im:img(o.s)}))})}
+ LEVELS.forEach((_,i)=>{const b=document.createElement('button');b.textContent=`Level ${i+1}`;b.onclick=()=>{load(i);setMode('go');boop(300+i*150,.3)};$('levels').append(b)});
+ load(0);
+ await Promise.all([car.im,...LEVELS.flatMap(l=>[l.bg,...l.spr.map(o=>o.im)])].map(i=>i.decode().catch(()=>{})));
+ hot?.ready?hot.ready(start):start(hot?.data);requestAnimationFrame(frame)}
+boot().catch(()=>$('score').textContent='The game could not load. Check the internet and try again.');
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
