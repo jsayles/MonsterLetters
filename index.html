@@ -45,7 +45,7 @@ const CARSPEC={x:0,y:0,w:128,h:78,im:img('car.png')};
 // giant = hides under the page and jumps out to eat bugs (optional): mx/my = where his mouth is in his picture,
 // pieces = v (number or letter), x/y = where it was drawn, w/h = size, s = picture
 const LEVELS=[];
-let lvl=0,L=null,feet=[],bugs=[],lost=[],giant=null,won=false,nums=[],mons=[],movers=[];
+let lvl=0,L=null,feet=[],bugs=[],lost=[],done=[],giant=null,won=false,nums=[],mons=[],movers=[];
 const make=(o,i)=>({...o,i,im:o.im||img(o.s),hx:o.x,hy:o.y,vx:0,vy:0,rot:0,z:0,vz:0,sq:0,dir:rnd(0,TAU),t:rnd(0,9),wake:rnd(1,3.5),k:KIND[o.v],r:Math.max(24,(o.w+o.h)/4)});
 const car=Object.assign(make(CARSPEC,0),{r:52,face:1,tx:null});
 function load(i){
@@ -53,8 +53,8 @@ function load(i){
  nums=all.filter(n=>typeof n.v==='number');mons=all.filter(n=>typeof n.v==='string');movers=[...nums,...mons];
  if(L.kinds)nums.forEach((n,j)=>n.k=L.kinds[j%L.kinds.length]);
  mons.forEach((m,j)=>Object.assign(m,{y:Math.max(m.y,95),hy:Math.max(m.y,95),k:'monster',big:1.35,r0:m.r*1.35,belly:[],nap:3.5+j*L.gap,dizzy:0,look:0,open:0}));
- feet=(L.feet||[]).map((f,j)=>({...f,rot:0,t:j*2,st:'rest',c:2.5+j*1.5}));car.fling=0;won=false;lost=[];giant=L.giant?{...L.giant,st:'hide',c:L.giant.first,out:0,x:W/2,y:H+L.giant.h,t:0,sq:0}:null;
- bugs=L.bug?L.bug.homes.map(([x,y],j)=>({...make({...L.bug,x,y,v:'bug'},j),r:48,big:1.5,face:j%2?-1:1,nap:4+j*3,ate:[]})):[];movers.push(...bugs);
+ feet=(L.feet||[]).map((f,j)=>({...f,rot:0,t:j*2,st:'rest',c:2.5+j*1.5}));car.fling=0;won=false;lost=[];done=[];giant=L.giant?{...L.giant,st:'hide',c:L.giant.first,out:0,x:W/2,y:H+L.giant.h*.7,t:0,sq:0}:null;
+ bugs=L.bug?L.bug.homes.map(([x,y],j)=>({...make({...L.bug,x,y,v:'bug'},j),r:48,big:1.5,face:j%2?-1:1,nap:1.5+j,ate:[]})):[];movers.push(...bugs);
  $('tip').textContent=L.tip||'';
  [car.x,car.y]=[car.hx,car.hy]=L.car;car.vx=car.vy=car.rot=0;car.face=1;car.tx=null;
  document.querySelectorAll('#levels button').forEach((b,j)=>b.setAttribute('aria-pressed',j===lvl))}
@@ -63,7 +63,7 @@ if(matchMedia('(prefers-reduced-motion:reduce)').matches)setMode('stop');
 
 function setMode(m){mode=m;$('go').textContent=m==='go'?'Stop':'Go!'}
 $('go').onclick=()=>{if(mode!=='go'){nums.forEach(n=>n.wake=0);mons.forEach(m=>m.nap=Math.min(m.nap,1))}setMode(mode==='go'?'stop':'go')};
-$('home').onclick=()=>{setMode('home');car.tx=null;won=false;for(const o of lost){bugs.push(o.b);movers.push(o.b)}lost=[];bugs.forEach((b,j)=>{release(b);b.caught=false;b.nap=4+j*3});if(giant)Object.assign(giant,{food:null,st:'hide',c:L.giant.first,out:0});mons.forEach(m=>{spit(m,0);m.nap=3;m.dizzy=0})};
+$('home').onclick=()=>{setMode('home');car.tx=null;won=false;for(const o of lost){bugs.push(o.b);movers.push(o.b)}lost=[];if(bugs[0])bugs[0].ate.push(...done);done=[];bugs.forEach((b,j)=>{release(b);b.caught=false;b.nap=1.5+j});if(giant)Object.assign(giant,{food:null,st:'hide',c:L.giant.first,out:0});mons.forEach(m=>{spit(m,0);m.nap=3;m.dizzy=0})};
 $('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Sound on':'Sound off';if(!sound)try{speechSynthesis.cancel()}catch{}};
 
 function boop(f,d=.18){if(!sound)return;try{ac??=new AudioContext;ac.resume();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
@@ -154,7 +154,7 @@ function stepBug(b,dt){
  if(mode==='home'){const e=1-Math.exp(-3.5*dt);b.x+=(b.hx-b.x)*e;b.y+=(b.hy-b.y)*e;b.vx=b.vy=b.rot=0;b.face=1;return}
  let gx=0,gy=0;
  if(mode==='go'&&(b.nap-=dt)<0){b.prey=null;let p=null,pd=1e9;const full=b.ate.length>=b.full;for(const m of mons){if(held?.n===m)continue;const d=Math.hypot(m.x-b.x,m.y-b.y)-(m.dizzy>0?300:0)+(bugs.some(o=>o!==b&&o.prey===m)?350:0);if(d<pd){pd=d;p=m}}
-  b.prey=p;if(p){const dx=p.x-b.x,dy=p.y-b.y,d=Math.hypot(dx,dy)||1;if(full&&L.giant){gx=Math.sin(b.t*.8)*70;gy=b.y<H-110?b.speed*1.1:0}else{gx=dx/d*b.speed;gy=dy/d*b.speed}if(full)b.face=gx<0?-1:1;else if(Math.abs(dx)>20)b.face=dx<0?-1:1;
+  b.prey=p;if(p){const dx=p.x-b.x,dy=p.y-b.y,d=Math.hypot(dx,dy)||1;if(full&&L.giant){gx=Math.sin(b.t*.8)*70;gy=b.y<H-200?b.speed*2.6:0}else{gx=dx/d*b.speed;gy=dy/d*b.speed}if(full)b.face=gx<0?-1:1;else if(Math.abs(dx)>20)b.face=dx<0?-1:1;
    if(d<b.r*.6+p.r*.6&&b.z<45){spit(p);mons=mons.filter(m=>m!==p);movers=movers.filter(m=>m!==p);b.ate.push(p);b.prey=null;b.nap=b.rest;b.sq=.5;[300,200,130].forEach((f,i)=>setTimeout(()=>boop(f,.12),i*110))}}}
  const f=1-Math.exp(-(Math.hypot(b.vx,b.vy)>320?1.3:4)*dt);for(const o of bugs){const dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy);if(o!==b&&d&&d<85){b.x+=dx/d*(85-d)*.08;b.y+=dy/d*(85-d)*.08}}
  b.vx+=(gx-b.vx)*f;b.vy+=(gy-b.vy)*f;b.x+=b.vx*dt;b.y+=b.vy*dt;walls(b,.8);
@@ -167,25 +167,29 @@ function putBug(b){const s=b.big*(1+b.ate.length*.1),k=Math.sin(b.t*20)*Math.min
  cx.drawImage(b.im,-b.w*s/2,-b.h*s/2,b.w*s,b.h*s);
  for(const q of[0,1]){const x=(6+q*13)*s,y=0;cx.fillStyle='#fff';cx.beginPath();cx.arc(x,y,6*s,0,TAU);cx.fill();cx.fillStyle='#2b0a0a';cx.beginPath();cx.arc(x+2*s,y,3*s,0,TAU);cx.fill()}
  cx.restore()}
-// The giant hides under the page. When a full bug wanders close to the bottom, he peeks out under it, jumps, and grabs it.
-// Move the bug while he is peeking and he misses. An eaten bug lets its letters out and comes back a bit later
+// The giant hides under the page. When any bug gets close to the bottom, he peeks out under it, jumps, and grabs it.
+// Move the bug while he is getting ready and he misses: then that bug's letters are gone for good and it hunts again.
+// An eaten bug lets its letters out and comes back a bit later
 function stepGiant(g,dt){
- g.t+=dt;g.sq*=Math.exp(-6*dt);const dx=g.mx-g.w/2,dy=g.my-g.h/2,low=H+g.h/2+20,peek=H+g.h/2-135;
+ g.t+=dt;g.sq*=Math.exp(-6*dt);const dx=g.mx-g.w/2,dy=g.my-g.h/2,low=H+g.h/2-92,peek=H+g.h/2-175;
  if(mode==='go')for(const o of[...lost])if((o.c-=dt)<0){lost=lost.filter(q=>q!==o);const b=o.b;b.x=b.hx;b.y=b.hy;b.vx=b.vy=0;b.z=300;b.nap=3;bugs.push(b);movers.push(b)}
  if(mode==='home'){g.y+=(low-g.y)*(1-Math.exp(-5*dt));return}
  if(mode!=='go')return;g.c-=dt;
- if(g.st==='hide'){g.y=low;if(g.c<0&&!won){const f=bugs.find(b=>b.ate.length>=b.full&&b.y>H-300&&held?.n!==b);
-   if(f){g.prey=f;g.x=f.x-dx;g.st='peek';g.c=1.6;g.food=null;boop(70,.6);boop(95,.5)}}}
- else if(g.st==='peek'){g.y+=(peek-g.y)*(1-Math.exp(-8*dt));if(g.c>.5)g.x+=(g.prey.x-dx-g.x)*(1-Math.exp(-3*dt));
+ if(g.st==='hide'){g.y+=(low+Math.sin(g.t*2.5)*10-g.y)*(1-Math.exp(-5*dt));
+   const n=bugs.reduce((a,b)=>!a||b.y+(b.ate.length?-900:0)<a.y+(a.ate.length?-900:0)?a:b,null);if(n)g.x+=Math.max(-170*dt,Math.min(170*dt,n.x-dx-g.x));
+   if(g.c<0&&!won){const f=bugs.filter(b=>b.y>H-300&&held?.n!==b).sort((a,b)=>b.y-a.y)[0];
+   if(f){g.prey=f;g.st='peek';g.c=1.3;g.food=null;boop(70,.6);boop(95,.5)}}}
+ else if(g.st==='peek'){g.y+=(peek-g.y)*(1-Math.exp(-8*dt));if(g.c>.5)g.x+=(g.prey.x-dx-g.x)*(1-Math.exp(-6*dt));
    if(g.c<0){g.st='jump';g.k=0;g.y0=g.y;g.ty=Math.min(peek-60,g.aimY)-300;boop(160,.5);boop(240,.4)}else if(g.c>.5)g.aimY=g.prey.y-dy}
  else if(g.st==='jump'){g.k=Math.min(1,g.k+dt/.55);g.y=g.y0+(g.ty-g.y0)*(1-(1-g.k)**2);const mx=g.x+dx,my=g.y+dy;
    if(!g.food){const b=bugs.find(b=>held?.n!==b&&Math.hypot(b.x-mx,b.y-my)<95);if(b){g.food=b;b.caught=true;b.z=b.vz=0;boop(420,.15)}}
    if(g.food){g.food.x=mx;g.food.y=my}
    if(g.k===1){g.st='chomp';g.c=.45;g.sq=.25;const b=g.food;
     [190,110,190].forEach((f,i)=>setTimeout(()=>boop(f,.1),i*110));
-    if(b){b.caught=false;release(b,900);bugs=bugs.filter(q=>q!==b);movers=movers.filter(q=>q!==b);b.prey=null;lost.push({b,c:10});say('Yum!')}}}
+    if(b){b.caught=false;release(b,900);bugs=bugs.filter(q=>q!==b);movers=movers.filter(q=>q!==b);b.prey=null;lost.push({b,c:4});say('Yum!')}
+    else if(bugs.includes(g.prey)&&g.prey.ate.length){done.push(...g.prey.ate);g.prey.ate=[];g.prey.nap=.5;g.prey.sq=.4;boop(500,.3);say('Burp!')}}}
  else if(g.st==='chomp'){if(g.c<0){g.st='fall';g.vy=0}}
- else{g.vy+=2600*dt;g.y+=g.vy*dt;if(g.y>low){g.st='hide';g.c=g.rest}}}
+ else{g.vy+=2600*dt;g.y+=g.vy*dt;if(g.y>low+110){g.st='hide';g.c=g.rest}}}
 function putGiant(g){if(g.y>H+g.h/2)return;const shake=g.st==='peek'?Math.sin(g.t*40)*4:0;
  cx.save();cx.translate(g.x+shake,g.y);cx.rotate(g.st==='jump'||g.st==='chomp'?Math.sin(g.t*9)*.06:0);cx.scale(1-g.sq*.4,1+g.sq);cx.drawImage(g.im,-g.w/2,-g.h/2);cx.restore()}
 // A foot waits, swings back when something is in front of it, kicks, then rests
